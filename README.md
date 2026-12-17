@@ -1,22 +1,25 @@
 # pii-scan-gate
 
-A pre-commit gate that catches the most common way personal data leaks into a git repository: the raw file is ignored, but a file derived from it is not.
+A single-file Python command-line tool that you run before `git commit`. It blocks two things: personal data and secrets in the files you are committing, and an easily overlooked leak where the raw file is ignored but a file derived from it is not.
 
-A typical case: `.gitignore` excludes `*.pdf`, so the scanned patient or participant records stay out of git. But `fixtures/ground-truth/sample-01.json`, which was extracted from `sample-01.pdf` and holds the same names, birth dates, and phone numbers, is tracked. Looking at `.gitignore` alone, the project seems protected. This gate looks for tracked derivative files (`.json`, `.csv`, `.db`, … under paths such as `fixtures/`, `ground-truth/`, `golden/`, `datasets/`) whose same-name source file exists in the working tree and is ignored, and blocks the commit.
+A typical case of that leak: `.gitignore` excludes `*.pdf`, so the scanned patient or participant records stay out of git. But `fixtures/ground-truth/sample-01.json`, which was extracted from `sample-01.pdf` and holds the same names, birth dates, and phone numbers, is tracked. Looking at `.gitignore` alone, the project seems protected.
 
-It also scans tracked or staged content for PII and secrets: resident registration numbers, phone numbers, dates of birth near a label, emails, secret-looking assignments, and real names from a list you supply. Patterns are tuned for Korean data (Korean ID numbers, phone formats, name matching with a Korean particle filter), but the `.gitignore` check is language-independent.
+The gate runs two checks:
+
+- **`.gitignore` check**: finds tracked derivative files (extensions `.json .jsonl .csv .txt .ndjson .db .sqlite .sqlite3` whose path contains `fixture`, `ground-truth`, `ground_truth`, `groundtruth`, `golden`, `sample`, `seed`, or `dataset`) when a source file with the same name and extension `.pdf .hwp .hwpx .docx .doc .xlsx .xls .zip` exists in the working tree and is ignored. This check is language-independent.
+- **PII check**: scans tracked or staged content for resident registration numbers, phone numbers, dates of birth near a label, emails, secret-looking assignments, and real names from a list you supply. Patterns are tuned for Korean data: Korean ID numbers and phone formats, and a particle filter: a short Korean name that is immediately followed by a grammatical particle (the Korean equivalent of "of", "to", "or") is treated as part of an ordinary word and not reported. This removes the most frequent false positive of substring name matching, at the cost of also missing a real name written with a particle.
 
 The folder is also a Claude Code [Agent Skill](https://code.claude.com/docs/en/skills): `SKILL.md` tells the agent to run the gate right before `git init`, a first commit, or adding fixtures and ground-truth data.
 
 ## Install
 
-Requirements: Python 3 and the `git` command. The gate itself uses the standard library only. Optional:
+Requirements: Python 3 (tested with 3.14; older versions not checked; use `python3` if that is your command name) and the `git` command. The gate itself uses the standard library only. Optional:
 
-- [PyMuPDF](https://pypi.org/project/PyMuPDF/) to read `.pdf` files (also needed by the self-test)
-- `hwp5html` (from [pyhwp](https://pypi.org/project/pyhwp/)) to read Hangul `.hwp` files
+- [PyMuPDF](https://pypi.org/project/PyMuPDF/) to read `.pdf` files (also needed by the self-test): `pip install pymupdf`
+- `hwp5html` (from [pyhwp](https://pypi.org/project/pyhwp/)) to read Hangul `.hwp` files: `pip install pyhwp`
 - Tesseract for `--ocr` on scanned PDFs
 
-Without an extractor, those files are counted as skipped or unreadable in the result, never silently treated as clean.
+If a `.pdf` or `.hwp` file is in scope and its extractor is missing, the file is reported as unreadable and the gate exits 1 (BLOCK). Other binary files (images, archives) have no extractor; they are counted under `skipped` and do not change the exit code.
 
 ```
 git clone https://github.com/Aleteria031/pii-scan-gate.git
@@ -28,29 +31,35 @@ To use it as a Claude Code skill, put the folder at `.claude/skills/pii-scan-gat
 
 ## Usage
 
-Right before a commit, scan only the lines you are adding:
+Point `--repo` at the repository you want to check, not at this tool's folder. Minimal run (every tracked file, no name list):
 
 ```
-python scripts/scan_pii_gate.py --repo . --names @names.txt --staged-diff
+python scripts/scan_pii_gate.py --repo /path/to/your-repo
+```
+
+Right before a commit, scan only the lines you are adding and look for real names. Keep the name list outside the checked repository. It is plain UTF-8 text with names separated by commas or newlines:
+
+```
+python scripts/scan_pii_gate.py --repo /path/to/your-repo --names @/path/outside/names.txt --staged-diff
 ```
 
 - `--staged-diff`: added lines of staged files (recommended before each commit). Files already in history are not re-flagged on every commit.
 - `--staged`: full content of staged files.
 - no scope flag: every tracked file (periodic audit).
 - `--names`: real names to look for, comma-separated or `@file` (commas and newlines both work). Without it the name check is off, and the result says so in `realname_scan`.
-- `--allow-email-sha256 FILE`: emails that may be public, one lowercase SHA-256 per line.
+- `--allow-email-sha256 FILE`: emails that may be public, one SHA-256 hex digest per line, computed on the lowercased address without surrounding spaces: `python -c "import hashlib; print(hashlib.sha256('author@example.org'.lower().encode()).hexdigest())"`
 - `--ocr`: OCR scanned PDFs with no text layer (slow).
 
-Exit codes: `0` PASS, `1` BLOCK, `2` usage or environment error. Output is one JSON object. Read `summary` before trusting a clean result: it states how many files were read, skipped, or unreadable. Holes are listed in `gitignore_holes`, PII findings in `pii_violations`.
+Exit codes: `0` PASS, `1` BLOCK (a hole, a PII finding, or an unreadable file), `2` usage or environment error. Output is one JSON object. Read `summary` before trusting a PASS: it states how many files were read, skipped, or unreadable, and skipped files were not checked. Holes are listed in `gitignore_holes`, PII findings in `pii_violations`.
 
-To run it on every commit, call it from `.git/hooks/pre-commit`:
+To run it on every commit, save this as `.git/hooks/pre-commit` in the repository you want to protect (inside a hook, `--repo .` is that repository):
 
 ```
 #!/bin/sh
-exec python path/to/scan_pii_gate.py --repo . --staged-diff --names @path/to/names.txt
+exec python /path/to/pii-scan-gate/scripts/scan_pii_gate.py --repo . --staged-diff --names @/path/outside/names.txt
 ```
 
-Keep the names file outside the repository.
+On Linux, macOS, and WSL make it executable: `chmod +x .git/hooks/pre-commit`.
 
 ## Self-test
 
@@ -65,8 +74,8 @@ Tested with Python 3.14 on Windows (both commands). On Linux (WSL2) only the dem
 
 ## Limitations
 
-- Check A only finds derivatives with the **same file stem** as the ignored source. A derivative renamed to `case01.json` is not linked to `sample-01.pdf`.
-- Derivative detection relies on extension and path hints (`fixture`, `ground-truth`, `golden`, `sample`, `seed`, `dataset`). Other folder names are not checked.
+- The `.gitignore` check only finds derivatives with the **same file stem** as the ignored source. A derivative renamed to `case01.json` is not linked to `sample-01.pdf`.
+- Derivative detection relies on the extension and path hint lists above (a hint matches anywhere in the lowercased path, so `fixture` also matches `fixtures/`). Other folder names are not checked.
 - PII patterns are regular expressions, not a trained model. Names are found only from your list. Large lists (1,000+) and two-character Korean names produce false positives; the result separates exact hits from spaced-out hits to help review.
 - Binary and UTF-16 files are scanned in full even with `--staged-diff`, because git has no line diff for them.
 - Files without an extension are skipped (and counted).
