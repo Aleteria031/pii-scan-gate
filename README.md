@@ -70,9 +70,13 @@ python examples/gitignore_hole_demo.py
 
 The first runs 143 synthetic cases for the patterns, filters, and file readers and prints JSON ending with `"verdict": "PASS"`. It needs PyMuPDF. The second builds three throwaway git repositories with synthetic files and checks that the gate blocks the leaky one, passes the sealed one, and does not report a hole when no raw source file exists. It prints `RESULT: PASS (5/5)`.
 
-Tested with Python 3.14 on Windows (both commands). On Linux (WSL2) only the demo was run, because PyMuPDF was not installed there; without PyMuPDF the self-test stops with `ModuleNotFoundError: No module named 'fitz'`. macOS has not been checked.
+Tested with Python 3.14 on Windows 11 (PyMuPDF 1.27) and on Ubuntu under WSL2 (PyMuPDF 2.2, installed in a virtual environment): both commands pass on both systems, with the same 143/143 self-test result. Without PyMuPDF the self-test stops with `ModuleNotFoundError: No module named 'fitz'`. macOS has not been checked.
 
-## Limitations
+## Limitations and no warranty
+
+This gate is a helper, not a guarantee. It finds PII with regular expressions and a name list you supply, so it can miss personal data that does not match those patterns (for example a name not on your list, an unusual number format, or text inside an image). A PASS does not mean that your repository meets any law, regulation, or data protection requirement, and it is not legal or compliance advice. The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)).
+
+Known gaps:
 
 - The `.gitignore` check only finds derivatives with the **same file stem** as the ignored source. A derivative renamed to `case01.json` is not linked to `sample-01.pdf`.
 - Derivative detection relies on the extension and path hint lists above (a hint matches anywhere in the lowercased path, so `fixture` also matches `fixtures/`). Other folder names are not checked.
@@ -80,6 +84,17 @@ Tested with Python 3.14 on Windows (both commands). On Linux (WSL2) only the dem
 - Binary and UTF-16 files are scanned in full even with `--staged-diff`, because git has no line diff for them.
 - Files without an extension are skipped (and counted).
 - This repository contains synthetic PII-shaped strings in its self-test, so the gate flags its own source by design.
+
+## Optional dependencies and licenses
+
+The gate is MIT licensed and uses only the Python standard library. The optional file readers are separate projects under different licenses. They are not bundled with or vendored into this repository; if you want them, you install them yourself:
+
+| Package | Used for | License (checked 2026-12-18 on PyPI and in the upstream repository) |
+|---|---|---|
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | reading `.pdf` files, self-test | AGPL-3.0, or a commercial license from Artifex |
+| [pyhwp](https://github.com/mete0r/pyhwp) (`hwp5html`) | reading `.hwp` files | AGPL-3.0 (PyPI lists AGPL-3.0-or-later) |
+
+The gate imports PyMuPDF inside its own process and calls `hwp5html` as an external command. Check whether these licenses fit your use before installing them.
 
 ## Related tools
 
