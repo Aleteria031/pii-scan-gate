@@ -74,7 +74,7 @@ Tested with Python 3.14 on Windows 11 (PyMuPDF 1.27) and on Ubuntu under WSL2 (P
 
 ## Limitations and no warranty
 
-This gate is a helper, not a guarantee. It finds PII with regular expressions and a name list you supply, so it can miss personal data that does not match those patterns (for example a name not on your list, an unusual number format, or text inside an image). A PASS does not mean that your repository meets any law, regulation, or data protection requirement, and it is not legal or compliance advice. The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)).
+This gate is a helper, not a guarantee. It finds PII with regular expressions and a name list you supply, so it can miss personal data that does not match those patterns (for example a name not on your list, an unusual number format, or text inside an image). A PASS does not mean that your repository meets any law, regulation, or data protection requirement, and neither this tool nor its output is legal or compliance advice. The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)).
 
 Known gaps:
 
@@ -92,9 +92,9 @@ The gate is MIT licensed and uses only the Python standard library. The optional
 | Package | Used for | License (checked 2026-12-18 on PyPI and in the upstream repository) |
 |---|---|---|
 | [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | reading `.pdf` files, self-test | AGPL-3.0, or a commercial license from Artifex |
-| [pyhwp](https://github.com/mete0r/pyhwp) (`hwp5html`) | reading `.hwp` files | AGPL-3.0 (PyPI lists AGPL-3.0-or-later) |
+| [pyhwp](https://github.com/mete0r/pyhwp) (`hwp5html`) | reading `.hwp` files | AGPL-3.0 (upstream LICENSE file; PyPI lists AGPL-3.0-or-later) |
 
-The gate imports PyMuPDF inside its own process and calls `hwp5html` as an external command. Check whether these licenses fit your use before installing them.
+The gate imports PyMuPDF inside its own process and calls `hwp5html` as an external command. Check whether these licenses fit your use before installing them. `--ocr` also needs a Tesseract binary that you install separately; its license is not covered here.
 
 ## Related tools
 
