@@ -6,7 +6,7 @@ Please report security problems privately through GitHub: open the **Security** 
 
 Examples of what to report:
 
-- a way to make the gate exit 0 (PASS) while a tracked or staged file still contains data it is documented to catch
+- a way to make the gate exit 0 (PASS) despite PII or a `.gitignore` hole that the gate is documented to catch
 - a crash or hang caused by a crafted file in the checked repository
 
 ## What to expect
