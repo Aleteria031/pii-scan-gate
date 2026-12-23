@@ -26,6 +26,7 @@ Output is always JSON. Force UTF-8 on stdout to avoid cp949 console errors.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -885,7 +886,7 @@ def main(argv=None):
         "verdict": verdict,
     }
     print(json.dumps(result, ensure_ascii=False, indent=1))
-    return 1 if (holes or pii) else 0
+    return 1 if verdict == "BLOCK" else 0
 
 
 def _load_names(spec):
@@ -1357,6 +1358,31 @@ def _self_test():
               any(f["kind"] == "realname"
                   for v in check_b_pii(_gdir, ["u16.md"], ["홍길동"])[0] for f in v["findings"]))
     check("Verify Git availability for HEAD fallback controls", _git_ok)
+
+    # Callers such as pre-commit hooks act on the exit code, so it must agree
+    # with the verdict. Run main() on whole repositories to compare the two.
+    def _gate(members):
+        repo = tempfile.mkdtemp()
+        _run_git(["init", "-q"], repo)
+        for name, body in members.items():
+            with open(os.path.join(repo, name), "wb") as fh:
+                fh.write(body)
+        _run_git(["add", "."], repo)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["--repo", repo])
+        return code, json.loads(out.getvalue())
+
+    _xc, _xr = _gate({"ok.md": b"clean", "broken.docx": b"not a zip at all"})
+    check("Exit 1 when an unreadable file is the only reason for BLOCK",
+          _xc == 1 and _xr["verdict"] == "BLOCK" and len(_xr["unreadable"]) == 1
+          and not _xr["gitignore_holes"] and not _xr["pii_violations"])
+    _xc, _xr = _gate({"ok.md": b"clean", "img.png": b"\x89PNG\r\n\x1a\n"})
+    check("Negative control: exit 0 when files are only read or skipped",
+          _xc == 0 and _xr["verdict"] == "PASS" and sum(_xr["skipped"].values()) == 1)
+    _xc, _xr = _gate({"hit.md": b"010-1234-5678"})
+    check("Positive control: exit 1 on a PII finding",
+          _xc == 1 and _xr["verdict"] == "BLOCK" and not _xr["unreadable"])
 
     # Apply MAX_BYTES to the extracted text size independently of the input file size.
     _keep2, MAX_BYTES = MAX_BYTES, 10
